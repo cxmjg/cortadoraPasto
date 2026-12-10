@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cortadora</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --fondo: #10140e;
+    --tarjeta: #1a2214;
+    --borde: #314028;
+    --texto: #e7f0dc;
+    --suave: #a9b89a;
+    --acento: #9ed356;
+    --acento-oscuro: #243216;
+    --peligro: #e15a4a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--fondo);
+    color: var(--texto);
+  }
+  header, nav, main { padding: 12px 16px; }
+  header {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    background: rgba(16, 20, 14, 0.94);
+    border-bottom: 1px solid var(--borde);
+    z-index: 2;
+  }
+  h1 { font-size: 1.15rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 10px; }
+  .modos, nav { display: flex; gap: 8px; }
+  button, select, input[type="text"], input[type="password"] {
+    font: inherit;
+    color: var(--texto);
+    background: #12180f;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  button { cursor: pointer; }
+  button.activo, .modos button.activo {
+    background: var(--acento-oscuro);
+    border-color: var(--acento);
+    color: var(--acento);
+  }
+  button.peligro { background: var(--peligro); border-color: var(--peligro); color: white; font-weight: 700; }
+  nav { border-bottom: 1px solid var(--borde); }
+  main { display: grid; gap: 12px; max-width: 720px; margin: 0 auto; }
+  .tarjeta {
+    background: var(--tarjeta);
+    border: 1px solid var(--borde);
+    border-radius: 16px;
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+  }
+  .nota { color: var(--suave); margin: 0; font-size: 0.92rem; }
+  label { display: grid; gap: 6px; font-size: 0.92rem; }
+  .fila { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .switch { display: flex; align-items: center; gap: 8px; }
+  input[type="range"] { width: 100%; accent-color: var(--acento); }
+  input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--acento); }
+  body[data-tab="control"] [data-tab-panel="wifi"],
+  body[data-tab="control"] [data-tab-panel="joy"],
+  body[data-tab="wifi"] [data-tab-panel="control"],
+  body[data-tab="wifi"] [data-tab-panel="joy"],
+  body[data-tab="joy"] [data-tab-panel="control"],
+  body[data-tab="joy"] [data-tab-panel="wifi"],
+  body[data-modo="debug"] .solo-produccion,
+  body[data-modo="produccion"] .solo-debug { display: none; }
+  #aviso {
+    min-height: 1.2rem;
+    color: var(--acento);
+    margin: 0;
+  }
+  .estado { color: var(--suave); font-size: 0.9rem; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .punto { width: 10px; height: 10px; border-radius: 50%; background: #6a5a20; display: inline-block; }
+  .punto.ok { background: var(--acento); }
+</style>
+</head>
+<body data-modo="debug" data-tab="control">
+<header>
+  <div>
+    <h1>Cortadora</h1>
+    <div class="estado"><span class="punto" id="punto"></span> <span id="enlace">Conectando…</span></div>
+  </div>
+  <div class="modos">
+    <button type="button" data-modo="debug" class="activo">Debug</button>
+    <button type="button" data-modo="produccion">Producción</button>
+  </div>
+  <button type="button" class="peligro" id="parar">Parar</button>
+</header>
+<nav>
+  <button type="button" data-tab="control" class="activo">Control</button>
+  <button type="button" data-tab="wifi">WiFi</button>
+  <button type="button" data-tab="joy">Joystick</button>
+</nav>
+<main>
+  <p id="aviso"></p>
+  <section class="tarjeta" id="actualizacion" hidden>
+    <h2>Actualización</h2>
+    <p class="nota" id="actualizacion-texto"></p>
+    <div class="fila">
+      <button type="button" id="actualizar">Actualizar</button>
+      <button type="button" id="posponer">Ahora no</button>
+    </div>
+  </section>
+
+  <section class="tarjeta solo-debug" data-tab-panel="control">
+    <h2>Cuchilla</h2>
+    <p class="nota">Paso a paso por el A4988. El sentido depende de cómo cablees las bobinas.</p>
+    <label class="switch"><input class="hab" id="c-hab" type="checkbox"> Habilitada</label>
+    <label>Velocidad <output id="c-vel-n">0</output> pasos/s
+      <input class="vel" id="c-vel" type="range" min="0" max="2000" value="0">
+    </label>
+    <label>Sentido
+      <select class="sen" id="c-sen">
+        <option value="1">Sentido A</option>
+        <option value="-1">Sentido B</option>
+      </select>
+    </label>
+    <label>Aceleración <output id="c-acel-n">1500</output> pasos/s²
+      <input class="acel" id="c-acel" type="range" min="200" max="8000" value="1500">
+    </label>
+  </section>
+
+  <section class="tarjeta solo-debug" data-tab-panel="control">
+    <h2>Motor izquierdo</h2>
+    <p class="nota">Motor amarillo, canal A del L298N.</p>
+    <label class="switch"><input class="hab" id="i-hab" type="checkbox"> Habilitado</label>
+    <label>Velocidad <output id="i-vel-n">0</output> %
+      <input class="vel" id="i-vel" type="range" min="0" max="100" value="0">
+    </label>
+    <label>Sentido
+      <select class="sen" id="i-sen">
+        <option value="1">Adelante</option>
+        <option value="-1">Atrás</option>
+      </select>
+    </label>
+    <label>Aceleración <output id="i-acel-n">80</output> %/s
+      <input class="acel" id="i-acel" type="range" min="20" max="400" value="80">
+    </label>
+  </section>
+
+  <section class="tarjeta solo-debug" data-tab-panel="control">
+    <h2>Motor derecho</h2>
+    <p class="nota">Motor amarillo, canal B del L298N.</p>
+    <label class="switch"><input class="hab" id="d-hab" type="checkbox"> Habilitado</label>
+    <label>Velocidad <output id="d-vel-n">0</output> %
+      <input class="vel" id="d-vel" type="range" min="0" max="100" value="0">
+    </label>
+    <label>Sentido
+      <select class="sen" id="d-sen">
+        <option value="1">Adelante</option>
+        <option value="-1">Atrás</option>
+      </select>
+    </label>
+    <label>Aceleración <output id="d-acel-n">80</output> %/s
+      <input class="acel" id="d-acel" type="range" min="20" max="400" value="80">
+    </label>
+  </section>
+
+  <section class="tarjeta solo-produccion" data-tab-panel="control">
+    <h2>Movimiento</h2>
+    <p class="nota">Giro positivo dobla a la derecha: el motor izquierdo empuja más que el derecho.</p>
+    <p class="nota" id="joy-aviso"></p>
+    <label>Velocidad <output id="p-vel-n">0</output>
+      <input id="p-vel" type="range" min="-100" max="100" value="0">
+    </label>
+    <div class="fila"><span>Atrás</span><span>Adelante</span></div>
+    <label>Dirección <output id="p-giro-n">0</output>
+      <input id="p-giro" type="range" min="-100" max="100" value="0">
+    </label>
+    <div class="fila"><span>Izquierda</span><span>Derecha</span></div>
+    <label>Aceleración <output id="p-acel-n">80</output> %/s
+      <input id="p-acel" type="range" min="20" max="400" value="80">
+    </label>
+  </section>
+
+  <section class="tarjeta solo-produccion" data-tab-panel="control">
+    <h2>Cuchilla</h2>
+    <label class="switch"><input id="p-hoja" type="checkbox"> Encendida</label>
+    <label>Velocidad <output id="p-hoja-n">600</output> pasos/s
+      <input id="p-hoja-vel" type="range" min="0" max="2000" value="600">
+    </label>
+  </section>
+
+  <section class="tarjeta" data-tab-panel="wifi">
+    <h2>Modo de red</h2>
+    <div class="modos">
+      <button type="button" id="wifi-ap" class="activo">Punto de acceso</button>
+      <button type="button" id="wifi-cliente">Cliente</button>
+    </div>
+    <p class="nota">En modo cliente el punto de acceso queda encendido. Si el router no responde, seguís entrando por la red Cortadora.</p>
+  </section>
+
+  <section class="tarjeta" data-tab-panel="wifi">
+    <h2>Punto de acceso</h2>
+    <label>Nombre <input id="ssid-ap" type="text" maxlength="32"></label>
+    <label>Clave <input id="clave-ap" type="password" maxlength="64" placeholder="Dejar vacío para no cambiarla"></label>
+  </section>
+
+  <section class="tarjeta" data-tab-panel="wifi">
+    <h2>Cliente</h2>
+    <label>Red <input id="ssid-sta" type="text" maxlength="32"></label>
+    <label>Clave <input id="clave-sta" type="password" maxlength="64" placeholder="Dejar vacío para no cambiarla"></label>
+    <p class="estado" id="wifi-estado"></p>
+    <button type="button" id="guardar-wifi">Guardar WiFi</button>
+  </section>
+
+  <section class="tarjeta" data-tab-panel="joy">
+    <h2>Conexión</h2>
+    <p class="nota">Esta placa habla Bluetooth de baja energía. Un joystick clásico, de los que no dicen BLE, no va a aparecer.</p>
+    <div class="fila">
+      <span id="joy-nombre">Sin conectar</span>
+      <button type="button" id="buscar">Buscar</button>
+    </div>
+    <ul id="dispositivos"></ul>
+    <button type="button" id="desconectar">Desconectar</button>
+  </section>
+
+  <section class="tarjeta" data-tab-panel="joy">
+    <h2>Mapeo</h2>
+    <p class="nota">Aprendé cada control moviéndolo de punta a punta. La cuchilla, con el joystick, gira mientras el botón sigue apretado.</p>
+    <div class="fila">
+      <span>Avance</span><span id="map-avance">Sin asignar</span>
+      <button type="button" data-aprender="avance">Aprender</button>
+      <label class="switch"><input id="inv-avance" type="checkbox"> Invertir</label>
+    </div>
+    <div class="fila">
+      <span>Giro</span><span id="map-giro">Sin asignar</span>
+      <button type="button" data-aprender="giro">Aprender</button>
+      <label class="switch"><input id="inv-giro" type="checkbox"> Invertir</label>
+    </div>
+    <div class="fila">
+      <span>Cuchilla</span><span id="map-cuchilla">Sin asignar</span>
+      <button type="button" data-aprender="cuchilla">Aprender</button>
+    </div>
+    <label>Zona muerta <output id="zona-n">12</output> %
+      <input id="zona" type="range" min="0" max="40" value="12">
+    </label>
+    <label class="switch"><input id="usar-joy" type="checkbox"> Usar el joystick en modo producción</label>
+    <button type="button" id="guardar-joy">Guardar mapeo</button>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let socket;
+let modoWifi = "ap";
+let wifiCargado = false;
+let mapaCargado = false;
+let listaFirma = "";
+
+function enviar(mensaje) {
+  if (socket && socket.readyState === 1) socket.send(JSON.stringify(mensaje));
+}
+
+function mostrarTab(nombre) {
+  document.body.dataset.tab = nombre;
+  document.querySelectorAll("nav button").forEach((boton) => {
+    boton.classList.toggle("activo", boton.dataset.tab === nombre);
+  });
+}
+
+function mostrarModo(nombre) {
+  document.body.dataset.modo = nombre;
+  document.querySelectorAll("header .modos button[data-modo]").forEach((boton) => {
+    boton.classList.toggle("activo", boton.dataset.modo === nombre);
+  });
+}
+
+function motor(prefijo) {
+  return {
+    habilitado: $(prefijo + "-hab").checked,
+    velocidad: Number($(prefijo + "-vel").value),
+    sentido: Number($(prefijo + "-sen").value),
+    aceleracion: Number($(prefijo + "-acel").value)
+  };
+}
+
+function enviarDebug() {
+  enviar({ tipo: "debug", cuchilla: motor("c"), izq: motor("i"), der: motor("d") });
+}
+
+function enviarProduccion() {
+  enviar({
+    tipo: "produccion",
+    velocidad: Number($("p-vel").value),
+    giro: Number($("p-giro").value),
+    aceleracion: Number($("p-acel").value),
+    cuchilla: $("p-hoja").checked,
+    velCuchilla: Number($("p-hoja-vel").value)
+  });
+}
+
+function textoCanal(canal) {
+  if (!canal || !canal.asignado) return "Sin asignar";
+  if (canal.esBoton) return "Botón, byte " + canal.offset + " bit " + canal.bit;
+  return "Eje, byte " + canal.offset + (canal.tamano === 2 ? " (16 bit)" : "");
+}
+
+function pintar(estado) {
+  $("enlace").textContent = estado.wifi && estado.wifi.ip ? estado.wifi.ip : "Sin IP";
+  $("punto").classList.toggle("ok", true);
+  mostrarModo(estado.modo || "debug");
+  if (estado.joy) {
+    $("joy-nombre").textContent = estado.joy.conectado ? "Conectado: " + (estado.joy.nombre || "joystick") : (estado.joy.buscando ? "Buscando…" : "Sin conectar");
+    $("joy-aviso").textContent = estado.joy.usar && estado.joy.conectado
+      ? "El joystick está al mando. Avance " + Math.round((estado.joy.avanceAhora || 0) * 100) + ", giro " + Math.round((estado.joy.giroAhora || 0) * 100) + "."
+      : "";
+    $("map-avance").textContent = textoCanal(estado.joy.avance);
+    $("map-giro").textContent = textoCanal(estado.joy.giro);
+    $("map-cuchilla").textContent = textoCanal(estado.joy.cuchilla);
+    if (!mapaCargado) {
+      $("inv-avance").checked = !!(estado.joy.avance && estado.joy.avance.invertido);
+      $("inv-giro").checked = !!(estado.joy.giro && estado.joy.giro.invertido);
+      $("usar-joy").checked = !!estado.joy.usar;
+      $("zona").value = estado.joy.zona ?? 12;
+      $("zona-n").textContent = $("zona").value;
+      mapaCargado = true;
+    }
+    const firma = JSON.stringify(estado.joy.dispositivos || []);
+    const lista = $("dispositivos");
+    if (firma !== listaFirma) {
+    listaFirma = firma;
+    lista.replaceChildren();
+    (estado.joy.dispositivos || []).forEach((item) => {
+      const fila = document.createElement("li");
+      const nombre = document.createElement("span");
+      nombre.textContent = item.nombre + (item.hid ? " · HID" : "") + " (" + item.rssi + ")";
+      const boton = document.createElement("button");
+      boton.type = "button";
+      boton.textContent = "Conectar";
+      boton.addEventListener("click", () => enviar({ tipo: "joy", accion: "conectar", direccion: item.direccion }));
+      fila.append(nombre, boton);
+      lista.append(fila);
+    });
+    }
+    const mandaJoy = estado.modo === "produccion" && estado.joy.usar && estado.joy.conectado;
+    ["p-vel", "p-giro", "p-hoja"].forEach((id) => { $(id).disabled = mandaJoy; });
+  }
+  if (estado.wifi && !wifiCargado) {
+    modoWifi = estado.wifi.modo || "ap";
+    $("ssid-ap").value = estado.wifi.ssidAp || "";
+    $("ssid-sta").value = estado.wifi.ssidCliente || "";
+    wifiCargado = true;
+    marcarWifi();
+  }
+  if (estado.wifi) {
+    $("wifi-estado").textContent = estado.wifi.conectado
+      ? "Cliente conectado, RSSI " + estado.wifi.rssi + ". IP " + estado.wifi.ip
+      : "IP del punto de acceso: " + estado.wifi.ip;
+  }
+  const oferta = estado.firmware && estado.firmware.oferta;
+  $("actualizacion").hidden = !oferta;
+  if (oferta) {
+    $("actualizacion-texto").textContent = "Hay un build nuevo en GitHub (" + oferta.slice(0, 7) + ").";
+  }
+}
+
+function marcarWifi() {
+  $("wifi-ap").classList.toggle("activo", modoWifi === "ap");
+  $("wifi-cliente").classList.toggle("activo", modoWifi === "cliente");
+}
+
+function conectar() {
+  socket = new WebSocket("ws://" + location.host + ":81");
+  socket.onopen = () => { $("enlace").textContent = "En línea"; };
+  socket.onclose = () => {
+    $("punto").classList.remove("ok");
+    $("enlace").textContent = "Reconectando…";
+    setTimeout(conectar, 1500);
+  };
+  socket.onmessage = (evento) => {
+    const mensaje = JSON.parse(evento.data);
+    if (mensaje.tipo === "aviso") {
+      $("aviso").textContent = mensaje.texto;
+      return;
+    }
+    if (mensaje.tipo === "estado") pintar(mensaje);
+  };
+}
+
+document.querySelectorAll("nav button").forEach((boton) => {
+  boton.addEventListener("click", () => mostrarTab(boton.dataset.tab));
+});
+document.querySelectorAll(".modos button[data-modo]").forEach((boton) => {
+  boton.addEventListener("click", () => {
+    mostrarModo(boton.dataset.modo);
+    enviar({ tipo: "modo", modo: boton.dataset.modo });
+  });
+});
+$("parar").addEventListener("click", () => {
+  ["c", "i", "d"].forEach((id) => { $(id + "-hab").checked = false; $(id + "-vel").value = 0; });
+  $("p-vel").value = 0;
+  $("p-giro").value = 0;
+  $("p-hoja").checked = false;
+  enviar({ tipo: "parar" });
+});
+document.querySelectorAll(".solo-debug input, .solo-debug select").forEach((campo) => {
+  campo.addEventListener("input", () => {
+    actualizarNumeros();
+    enviarDebug();
+  });
+});
+document.querySelectorAll(".solo-produccion input").forEach((campo) => {
+  campo.addEventListener("input", () => {
+    actualizarNumeros();
+    enviarProduccion();
+  });
+});
+function actualizarNumeros() {
+  ["c", "i", "d"].forEach((id) => {
+    $(id + "-vel-n").textContent = $(id + "-vel").value;
+    $(id + "-acel-n").textContent = $(id + "-acel").value;
+  });
+  $("p-vel-n").textContent = $("p-vel").value;
+  $("p-giro-n").textContent = $("p-giro").value;
+  $("p-acel-n").textContent = $("p-acel").value;
+  $("p-hoja-n").textContent = $("p-hoja-vel").value;
+  $("zona-n").textContent = $("zona").value;
+}
+$("wifi-ap").addEventListener("click", () => { modoWifi = "ap"; marcarWifi(); });
+$("wifi-cliente").addEventListener("click", () => { modoWifi = "cliente"; marcarWifi(); });
+$("guardar-wifi").addEventListener("click", () => {
+  enviar({
+    tipo: "wifi",
+    modo: modoWifi,
+    ssidAp: $("ssid-ap").value,
+    claveAp: $("clave-ap").value,
+    ssidCliente: $("ssid-sta").value,
+    claveCliente: $("clave-sta").value
+  });
+  wifiCargado = false;
+});
+$("buscar").addEventListener("click", () => enviar({ tipo: "joy", accion: "buscar" }));
+$("desconectar").addEventListener("click", () => enviar({ tipo: "joy", accion: "desconectar" }));
+document.querySelectorAll("[data-aprender]").forEach((boton) => {
+  boton.addEventListener("click", () => enviar({ tipo: "joy", accion: "aprender", funcion: boton.dataset.aprender }));
+});
+$("guardar-joy").addEventListener("click", () => {
+  mapaCargado = false;
+  enviar({
+    tipo: "joy",
+    accion: "guardar",
+    usar: $("usar-joy").checked,
+    zona: Number($("zona").value),
+    invAvance: $("inv-avance").checked,
+    invGiro: $("inv-giro").checked,
+    invCuchilla: false
+  });
+});
+$("zona").addEventListener("input", actualizarNumeros);
+$("actualizar").addEventListener("click", () => {
+  $("actualizar").disabled = true;
+  $("posponer").disabled = true;
+  $("aviso").textContent = "Bajando la actualización. La placa se reinicia sola.";
+  enviar({ tipo: "firmware", accion: "instalar" });
+});
+$("posponer").addEventListener("click", () => {
+  $("actualizacion").hidden = true;
+  enviar({ tipo: "firmware", accion: "posponer" });
+});
+setInterval(() => enviar({ tipo: "latido" }), 400);
+mostrarTab("control");
+mostrarModo("debug");
+actualizarNumeros();
+conectar();
+</script>
+</body>
+</html>
